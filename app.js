@@ -18,12 +18,12 @@ const pages = {
         writable: true,
         columns: ['inspection_no', 'plate_no', 'inspection_date', 'vehicle_type', 'vehicle_model', 'inspector', 'date_inspected'],
         fields: [
-            { key: 'inspection_no', label: 'Inspection number (optional if generated)', type: 'number', primaryKey: true },
-            { key: 'plate_no', label: 'Plate number', type: 'text' },
-            { key: 'inspection_date', label: 'Inspection date', type: 'text' },
+            { key: 'inspection_no', label: 'Inspection number', type: 'number', primaryKey: true, generated: true },
+            { key: 'plate_no', label: 'Plate number', type: 'text', plate: true },
+            { key: 'inspection_date', label: 'Inspection date', type: 'date' },
             { key: 'vehicle_type', label: 'Vehicle type', type: 'text' },
             { key: 'vehicle_model', label: 'Vehicle model', type: 'text' },
-            { key: 'inspector', label: 'Inspector', type: 'text' },
+            { key: 'inspector', label: 'Inspector', type: 'text', accountOwner: true },
             { key: 'date_inspected', label: 'Date inspected', type: 'text' }
         ]
     },
@@ -36,16 +36,16 @@ const pages = {
         columns: ['id', 'plate_no', 'tire_position', 'tire_dot', 'manufacture_date', 'expiry_date', 'tire_age', 'validity', 'defect_code', 'resolved', 'resolved_at', 'image_data'],
         fields: [
             { key: 'id', label: 'Record ID (optional if generated)', type: 'number', primaryKey: true },
-            { key: 'plate_no', label: 'Plate number', type: 'text' },
-            { key: 'tire_position', label: 'Tire position', type: 'text' },
-            { key: 'tire_dot', label: 'Tire DOT', type: 'text' },
-            { key: 'manufacture_date', label: 'Manufacture date', type: 'text' },
-            { key: 'expiry_date', label: 'Expiry date', type: 'text' },
-            { key: 'tire_age', label: 'Tire age', type: 'text' },
-            { key: 'validity', label: 'Validity', type: 'text' },
+            { key: 'plate_no', label: 'Plate number', type: 'plates' },
+            { key: 'tire_position', label: 'Tire position', type: 'positions' },
+            { key: 'tire_dot', label: 'Tire DOT', type: 'text', dot: true },
+            { key: 'manufacture_date', label: 'Manufacture date', type: 'text', derived: true },
+            { key: 'expiry_date', label: 'Expiry date', type: 'text', derived: true },
+            { key: 'tire_age', label: 'Tire age', type: 'text', derived: true },
+            { key: 'validity', label: 'Validity', type: 'text', derived: true },
             { key: 'defect_code', label: 'Defect type', type: 'defect' },
             { key: 'resolved', label: 'Resolved', type: 'checkbox' },
-            { key: 'image_data', label: 'Image data', type: 'textarea', full: true }
+            { key: 'image_data', label: 'Image', type: 'image', full: true }
         ]
     },
     defects: {
@@ -93,6 +93,9 @@ const pages = {
         columns: ['role_code', 'role_desc']
     }
 };
+
+const tirePositions = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right', 'Spare'];
+const tireLifeYears = 5;
 
 const displayNames = {
     inspection_no: 'Inspection No.',
@@ -242,10 +245,15 @@ async function loadData() {
     }
 }
 
-function updateProfile() {
+function accountOwnerName() {
     const name = currentAccount
         ? [currentAccount.fname, currentAccount.mname, currentAccount.lname].filter(Boolean).join(' ').trim()
-        : currentSession?.user?.email || 'Signed in';
+        : '';
+    return name || currentAccount?.email || currentSession?.user?.email || '';
+}
+
+function updateProfile() {
+    const name = accountOwnerName() || 'Signed in';
     const role = currentAccount
         ? store.roles.find(item => String(item.role_code) === String(currentAccount.role_code))?.role_desc || `Role ${currentAccount.role_code ?? ''}`
         : 'No account profile';
@@ -354,6 +362,233 @@ function renderRecords() {
     document.getElementById('recordCount').textContent = `${rows.length} ${rows.length === 1 ? 'record' : 'records'}`;
 }
 
+function toDateInputValue(value) {
+    const text = String(value ?? '').trim();
+    const iso = text.match(/^(\d{4}-\d{2}-\d{2})/);
+    return iso && isCompleteDate(iso[1]) ? iso[1] : '';
+}
+
+function formatDateTyping(value) {
+    const digits = String(value ?? '').replace(/\D/g, '').slice(0, 8);
+    let formatted = digits.slice(0, 4);
+    if (digits.length > 4) formatted += `-${digits.slice(4, 6)}`;
+    if (digits.length > 6) formatted += `-${digits.slice(6, 8)}`;
+    return formatted;
+}
+
+function isCompleteDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function sanitizePlate(value) {
+    return String(value ?? '').toUpperCase().replace(/[^A-Z0-9 ]/g, '');
+}
+
+function plateChoices(inspections, defects) {
+    const plates = new Set();
+    for (const row of [...(inspections || []), ...(defects || [])]) {
+        const plate = sanitizePlate(row?.plate_no);
+        if (plate) plates.add(plate);
+    }
+    return [...plates].sort();
+}
+
+function formatLocalDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function tireAgeLabel(from, to) {
+    let months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+    if (to.getDate() < from.getDate()) months -= 1;
+    if (months < 0) months = 0;
+    const years = Math.floor(months / 12);
+    const remaining = months % 12;
+    const yearText = `${years} ${years === 1 ? 'year' : 'years'}`;
+    const monthText = `${remaining} ${remaining === 1 ? 'month' : 'months'}`;
+    return `${yearText}, ${monthText}`;
+}
+
+function deriveTireFromDot(dot, today = new Date()) {
+    const compact = String(dot ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const match = compact.match(/(\d{2})(\d{2})$/);
+    if (!match) return null;
+    const week = Number(match[1]);
+    const year = 2000 + Number(match[2]);
+    if (week < 1 || week > 53) return null;
+
+    const manufacture = new Date(year, 0, 1 + (week - 1) * 7);
+    manufacture.setHours(0, 0, 0, 0);
+    const current = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    if (manufacture.getTime() - current.getTime() > 7 * 24 * 60 * 60 * 1000) return null;
+
+    const expiry = new Date(manufacture.getFullYear() + tireLifeYears, manufacture.getMonth(), manufacture.getDate());
+    return {
+        manufacture_date: formatLocalDate(manufacture),
+        expiry_date: formatLocalDate(expiry),
+        tire_age: tireAgeLabel(manufacture, current),
+        validity: current.getTime() >= expiry.getTime() ? 'Expired' : 'Valid'
+    };
+}
+
+function dotStatus(dot) {
+    if (!String(dot ?? '').trim()) return 'Last four digits are the week and year, such as 3521. Expiry is 5 years later.';
+    if (deriveTireFromDot(dot)) return 'Manufacture date, expiry, age, and validity are filled from this DOT code.';
+    if (/\d{4}$/.test(String(dot).toUpperCase().replace(/[^A-Z0-9]/g, ''))) return 'Those last four digits are not a valid manufacture week and year.';
+    return 'Last four digits are the week and year, such as 3521. Expiry is 5 years later.';
+}
+
+function selectOptions(options, value) {
+    const current = String(value ?? '');
+    const list = [...options];
+    if (current && !list.includes(current)) list.unshift(current);
+    return list.map(option =>
+        `<option value="${escapeHTML(option)}" ${option === current ? 'selected' : ''}>${escapeHTML(option)}</option>`
+    ).join('');
+}
+
+function bindDateInputs(root) {
+    root.querySelectorAll('.date-input').forEach(wrap => {
+        const text = wrap.querySelector('input[type="text"]');
+        const picker = wrap.querySelector('input[type="date"]');
+        text.addEventListener('input', () => {
+            const start = text.selectionStart ?? text.value.length;
+            const digitsBefore = text.value.slice(0, start).replace(/\D/g, '').length;
+            const formatted = formatDateTyping(text.value);
+            text.value = formatted;
+            let seen = 0;
+            let pos = formatted.length;
+            if (digitsBefore === 0) pos = 0;
+            else {
+                for (let index = 0; index < formatted.length; index += 1) {
+                    if (/\d/.test(formatted[index])) seen += 1;
+                    if (seen === digitsBefore) {
+                        pos = index + 1;
+                        break;
+                    }
+                }
+            }
+            text.setSelectionRange(pos, pos);
+            if (isCompleteDate(formatted)) picker.value = formatted;
+        });
+        picker.addEventListener('input', () => {
+            if (isCompleteDate(picker.value)) text.value = picker.value;
+        });
+    });
+}
+
+function applyDotDerivation(clearWhenIncomplete) {
+    const dotInput = document.getElementById('field-tire_dot');
+    if (!dotInput) return;
+    const hint = document.getElementById('dotHint');
+    if (hint) hint.textContent = dotStatus(dotInput.value);
+    const derived = deriveTireFromDot(dotInput.value);
+    for (const key of ['manufacture_date', 'expiry_date', 'tire_age', 'validity']) {
+        const input = document.getElementById(`field-${key}`);
+        if (!input) continue;
+        if (derived) input.value = derived[key];
+        else if (clearWhenIncomplete) input.value = '';
+    }
+}
+
+function bindDotInput(root) {
+    const input = root.querySelector('[data-dot]');
+    if (!input) return;
+    input.addEventListener('input', () => {
+        const start = input.selectionStart ?? input.value.length;
+        const cleaned = input.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '');
+        if (input.value !== cleaned) {
+            const removed = input.value.length - cleaned.length;
+            input.value = cleaned;
+            input.setSelectionRange(Math.max(0, start - removed), Math.max(0, start - removed));
+        }
+        applyDotDerivation(true);
+    });
+    applyDotDerivation(false);
+}
+
+function showStoredImage(value) {
+    const preview = document.getElementById('imagePreview');
+    const name = document.getElementById('imageFileName');
+    const hidden = document.getElementById('field-image_data');
+    if (!hidden) return;
+    hidden.value = value || '';
+    const source = String(value || '');
+    if (source.startsWith('data:image/')) {
+        preview.src = source;
+        preview.hidden = false;
+        if (name && !name.textContent) name.textContent = 'Image stored';
+    } else {
+        preview.removeAttribute('src');
+        preview.hidden = true;
+        if (name) name.textContent = source ? 'Image stored' : '';
+    }
+}
+
+function readImageFile(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read that image.'));
+        reader.onload = () => {
+            const image = new Image();
+            image.onerror = () => reject(new Error('Could not read that image.'));
+            image.onload = () => {
+                const largest = Math.max(image.width, image.height) || 1;
+                const scale = Math.min(1, 1280 / largest);
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(image.width * scale));
+                canvas.height = Math.max(1, Math.round(image.height * scale));
+                canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', 0.72));
+            };
+            image.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function bindImageUpload(existing) {
+    const button = document.getElementById('submitImageButton');
+    const fileInput = document.getElementById('imageFileInput');
+    if (!button || !fileInput) return;
+    if (existing?.image_data) showStoredImage(existing.image_data);
+    button.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const name = document.getElementById('imageFileName');
+        const errorBox = document.getElementById('recordError');
+        try {
+            const dataUrl = await readImageFile(file);
+            showStoredImage(dataUrl);
+            if (name) name.textContent = file.name;
+            errorBox.hidden = true;
+        } catch (error) {
+            errorBox.textContent = tableError(error);
+            errorBox.hidden = false;
+        }
+    });
+}
+
+function bindPlateInputs(root) {
+    root.querySelectorAll('[data-plate]').forEach(input => {
+        input.addEventListener('input', () => {
+            const start = input.selectionStart ?? input.value.length;
+            const cleaned = sanitizePlate(input.value);
+            if (input.value === cleaned) return;
+            const removed = input.value.length - cleaned.length;
+            input.value = cleaned;
+            const next = Math.max(0, start - removed);
+            input.setSelectionRange(next, next);
+        });
+    });
+}
+
 function fieldMarkup(field, existing) {
     const value = existing ? existing[field.key] : '';
     const fieldId = `field-${field.key}`;
@@ -375,9 +610,46 @@ function fieldMarkup(field, existing) {
         </div>`;
     }
 
-    const control = field.type === 'textarea'
-        ? `<textarea id="${fieldId}" name="${field.key}">${escapeHTML(value)}</textarea>`
-        : `<input id="${fieldId}" name="${field.key}" type="${field.type}" value="${escapeHTML(value)}" ${field.type === 'number' ? 'step="1"' : ''}>`;
+    let control;
+    if (field.type === 'textarea') {
+        control = `<textarea id="${fieldId}" name="${field.key}">${escapeHTML(value)}</textarea>`;
+    } else if (field.type === 'plates') {
+        const selected = sanitizePlate(value);
+        control = `<select id="${fieldId}" name="${field.key}">
+            <option value="">Select plate number</option>
+            ${selectOptions(plateChoices(store.inspections, store.tiredefects), selected)}
+        </select>
+        <small class="field-hint">Plates come from inspection records.</small>`;
+    } else if (field.type === 'positions') {
+        control = `<select id="${fieldId}" name="${field.key}">
+            <option value="">Select tire position</option>
+            ${selectOptions(tirePositions, value)}
+        </select>`;
+    } else if (field.type === 'image') {
+        control = `<div class="image-upload">
+            <button class="btn btn-yellow" id="submitImageButton" type="button">Submit image</button>
+            <input id="imageFileInput" type="file" accept="image/*" hidden>
+            <span class="image-file-name" id="imageFileName"></span>
+            <input id="${fieldId}" name="${field.key}" type="hidden" value="">
+            <img id="imagePreview" class="image-preview" alt="Selected tire image" hidden>
+        </div>`;
+    } else if (field.type === 'date') {
+        const dateValue = escapeHTML(toDateInputValue(value));
+        control = `<div class="date-input">
+            <input id="${fieldId}" name="${field.key}" type="text" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="yyyy-mm-dd" value="${dateValue}">
+            <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+            <input class="date-picker-native" type="date" tabindex="-1" aria-label="Choose ${escapeHTML(field.label)}" value="${dateValue}">
+        </div>`;
+    } else if (field.plate) {
+        control = `<input id="${fieldId}" name="${field.key}" type="text" data-plate="true" autocomplete="off" spellcheck="false" value="${escapeHTML(sanitizePlate(value))}" placeholder="ABC 1234">`;
+    } else if (field.dot) {
+        control = `<input id="${fieldId}" name="${field.key}" type="text" data-dot="true" autocomplete="off" spellcheck="false" value="${escapeHTML(value)}" placeholder="DOT code ending in WWYY">
+            <small class="field-hint" id="dotHint"></small>`;
+    } else if (field.derived) {
+        control = `<input id="${fieldId}" name="${field.key}" type="text" value="${escapeHTML(value)}" readonly>`;
+    } else {
+        control = `<input id="${fieldId}" name="${field.key}" type="${field.type}" value="${escapeHTML(value)}" ${field.type === 'number' ? 'step="1"' : ''}>`;
+    }
     return `<div class="form-field ${field.full ? 'full' : ''}">
         <label for="${fieldId}">${escapeHTML(field.label)}</label>${control}
     </div>`;
@@ -394,9 +666,18 @@ function openRecordModal(pageName, recordId) {
     document.getElementById('recordModalTitle').textContent = existing ? `Edit ${page.title}` : `Add ${page.title}`;
     document.getElementById('recordError').hidden = true;
     document.getElementById('recordFields').innerHTML = page.fields
-        .filter(field => !existing || !field.primaryKey)
+        .filter(field => {
+            if (existing && field.primaryKey) return false;
+            if (!existing && (field.generated || field.accountOwner)) return false;
+            return true;
+        })
         .map(field => fieldMarkup(field, existing))
         .join('');
+    const recordFields = document.getElementById('recordFields');
+    bindPlateInputs(recordFields);
+    bindDateInputs(recordFields);
+    bindDotInput(recordFields);
+    bindImageUpload(existing);
     recordModal.classList.add('show');
     const firstInput = document.querySelector('#recordFields input, #recordFields select, #recordFields textarea');
     if (firstInput) firstInput.focus();
@@ -411,7 +692,10 @@ function readForm(page, existing) {
     const payload = {};
     for (const field of page.fields) {
         const input = document.getElementById(`field-${field.key}`);
-        if (!input) continue;
+        if (!input) {
+            if (!existing && field.accountOwner) payload[field.key] = accountOwnerName() || null;
+            continue;
+        }
         if (field.type === 'checkbox') {
             payload[field.key] = input.checked;
             continue;
@@ -422,12 +706,31 @@ function readForm(page, existing) {
             payload[field.key] = null;
         } else if (field.type === 'number' || field.type === 'defect') {
             payload[field.key] = Number(value);
+        } else if (field.plate) {
+            const plate = sanitizePlate(value);
+            payload[field.key] = plate || null;
+        } else if (field.type === 'date') {
+            if (!isCompleteDate(value)) {
+                throw new Error(`${field.label} must be a real date in yyyy-mm-dd format.`);
+            }
+            payload[field.key] = value;
         } else {
             payload[field.key] = value;
         }
     }
 
     if (page === pages.tiredefects) {
+        const dot = payload.tire_dot;
+        if (dot) {
+            const derived = deriveTireFromDot(dot);
+            if (!derived) throw new Error('DOT code must end with a manufacture week and year, such as 3521 for week 35 of 2021.');
+            Object.assign(payload, derived);
+        } else {
+            payload.manufacture_date = null;
+            payload.expiry_date = null;
+            payload.tire_age = null;
+            payload.validity = null;
+        }
         const resolved = payload.resolved === true;
         payload.resolved_at = resolved
             ? existing?.resolved_at || new Date().toISOString()
@@ -442,7 +745,6 @@ async function saveCurrentRecord(event) {
 
     const { pageName, recordId, existing } = currentEdit;
     const page = pages[pageName];
-    const payload = readForm(page, existing);
     const button = document.getElementById('saveRecordButton');
     const errorBox = document.getElementById('recordError');
     button.disabled = true;
@@ -450,6 +752,7 @@ async function saveCurrentRecord(event) {
     errorBox.hidden = true;
 
     try {
+        const payload = readForm(page, existing);
         let query;
         if (existing) {
             query = client.from(page.table).update(payload).eq(page.primaryKey, recordId).select(page.primaryKey).maybeSingle();
