@@ -1,0 +1,10 @@
+.brand-icon {
+    width: 48px;
+    height: 48px;
+    background: #f5bd35;
+    color: #171717;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    font-size: 25px;
+}

@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InTIRE | Tire Inspection Management</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <style>
+        :root {
+            --yellow: #f5bd35;
+            --ink: #191919;
+            --muted: #858585;
+            --bg: #f4f5f7;
+            --line: #ececec;
+            --green: #21965b;
+            --red: #d94b4b
+        }
+
+        * { box-sizing: border-box }
+        body { margin: 0; background: var(--bg); color: #202020; font: 13px Inter, Arial, sans-serif }
+        button, input, select, textarea { font: inherit }
+        button { cursor: pointer }
+        [hidden] { display: none !important }
+        .auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #171717 }
+        .auth-card { width: min(420px, 100%); background: white; border-radius: 18px; padding: 32px; box-shadow: 0 24px 70px #0005 }
+        .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 27px }
+        .auth-brand-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: var(--yellow); font-size: 24px }
+        .auth-brand strong { font-size: 23px; font-style: italic }
+        .auth-brand strong span { color: #d9a51e }
+        .auth-brand small { display: block; color: var(--muted); font-size: 9px; letter-spacing: 1.2px }
+        .auth-card h1 { margin: 0 0 7px; font-size: 22px }
+        .auth-card > p { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 1.6 }
+        .field { display: grid; gap: 6px; margin-bottom: 14px }
+        .field label { font-size: 11px; font-weight: 700 }
+        .field input, .field select, .field textarea, .toolbar input {
+            width: 100%; padding: 10px 11px; border: 1px solid #e3e3e3; border-radius: 8px; background: white; outline: none
+        }
+        .field input:focus, .field select:focus, .field textarea:focus, .toolbar input:focus { border-color: #dfb02e; box-shadow: 0 0 0 3px #f5bd3520 }
+        .field textarea { min-height: 90px; resize: vertical }
+        .btn { border: 0; border-radius: 8px; padding: 10px 14px; font-weight: 700 }
+        .btn-yellow { background: var(--yellow); color: #222 }
+        .btn-yellow:hover { background: #e8ad22 }
+        .btn-dark { background: #252525; color: white }
+        .btn-light { background: #f3f3f3; color: #333 }
+        .btn-danger { background: #fff0f0; color: #b63333 }
+        .btn-block { width: 100% }
+        .message { padding: 11px 13px; border-radius: 8px; margin: 0 0 14px; font-size: 11px; line-height: 1.5 }
+        .message.error { background: #fff0f0; color: #a52e2e }
+        .message.info { background: #fff8e6; color: #765511 }
+        .message.success { background: #e8f6ed; color: #277647 }
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: 224px; background: #171717; color: white; padding: 20px 14px;
+            display: flex; flex-direction: column; z-index: 20
+        }
+        .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 22px; border-bottom: 1px solid #343434 }
+        .brand-icon { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--yellow); color: #171717; font-size: 22px }
+        .brand-name { font-size: 22px; font-weight: 800; font-style: italic; letter-spacing: -1px }
+        .brand-name span { color: var(--yellow) }
+        .brand small { display: block; color: #aaa; font-size: 9px; letter-spacing: 1.1px; margin-top: 2px }
+        .nav-label { margin: 22px 12px 9px; color: #777; font-size: 9px; letter-spacing: 1.5px }
+        .nav-menu { display: grid; gap: 4px }
+        .nav-menu a { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 9px; color: #aaa; text-decoration: none; font-size: 11px; font-weight: 600 }
+        .nav-menu a i { width: 17px; text-align: center; font-size: 14px }
+        .nav-menu a:hover, .nav-menu a.active { background: #303030; color: var(--yellow) }
+        .sidebar-bottom { margin-top: auto; padding: 13px; background: #292929; border-radius: 11px }
+        .sidebar-bottom i { color: var(--yellow); font-size: 18px }
+        .sidebar-bottom strong { display: block; margin: 8px 0 4px; font-size: 10px }
+        .sidebar-bottom p { margin: 0; color: #aaa; font-size: 9px; line-height: 1.5 }
+        .main { min-height: 100vh; margin-left: 224px }
+        .topbar { height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 26px; background: #1d1d1d; color: white }
+        .topbar-title { font-size: 11px; color: #ccc }
+        .top-actions { display: flex; align-items: center; gap: 15px }
+        .top-actions button { border: 0; background: none; color: #eee }
+        .profile { display: flex; align-items: center; gap: 9px }
+        .avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--yellow); color: #222; font-weight: 800 }
+        .profile strong { display: block; font-size: 10px }
+        .profile small { color: #aaa; font-size: 9px }
+        .content { max-width: 1500px; margin: auto; padding: 25px 27px }
+        .page-head { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 20px }
+        .page-head h1 { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -.5px }
+        .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 11px }
+        .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 17px }
+        .kpi, .panel { min-width: 0; padding: 17px; background: white; border: 1px solid var(--line); border-radius: 13px }
+        .kpi-label { margin: 0 0 10px; color: var(--muted); font-size: 10px }
+        .kpi-value { margin: 0; font-size: 26px; font-weight: 800 }
+        .kpi-note { margin: 6px 0 0; color: #999; font-size: 9px }
+        .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
+        .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px }
+        .panel-head h2 { margin: 0; font-size: 13px; font-weight: 800 }
+        .panel-head p { margin: 4px 0 0; color: #999; font-size: 9px }
+        .page-section { display: none }
+        .page-section.active { display: block }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px }
+        .toolbar input { width: min(360px, 100%); font-size: 11px }
+        .toolbar-left, .toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+        .table-wrap { overflow-x: auto }
+        table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 690px }
+        th { padding: 11px 12px; background: #fff3ce; color: #37312a; font-size: 9px; text-align: left; white-space: nowrap }
+        td { max-width: 360px; padding: 11px 12px; border-bottom: 1px solid #eee; font-size: 10px; vertical-align: middle }
+        td.wrap-cell { white-space: normal; overflow-wrap: anywhere }
+        tr:last-child td { border-bottom: 0 }
+        .table-actions { display: flex; gap: 6px }
+        .icon-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: #f5f5f5; color: #444 }
+        .icon-btn.edit { color: #3268b7 }
+        .icon-btn.delete { color: #c33 }
+        .pill { display: inline-block; padding: 4px 8px; border-radius: 20px; background: #e8f6ed; color: #27834c; font-size: 9px; font-weight: 700 }
+        .pill.pending { background: #fff2d9; color: #a56c12 }
+        .empty-state { padding: 36px 15px; color: #999; text-align: center; font-size: 11px }
+        .list-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid #f0f0f0 }
+        .list-row:last-child { border-bottom: 0 }
+        .list-row i { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: #fff3d4; color: #ab7a13 }
+        .list-row strong { display: block; font-size: 10px }
+        .list-row small { display: block; margin-top: 3px; color: #999; font-size: 9px }
+        .connection-banner { padding: 10px 12px; border-radius: 8px; margin-bottom: 15px; font-size: 10px; line-height: 1.5 }
+        .connection-banner.error { background: #fff0f0; color: #a52e2e }
+        .connection-banner.success { background: #e8f6ed; color: #277647 }
+        .footer { padding: 20px 0 5px; color: #aaa; text-align: center; font-size: 9px }
+        .modal-backdrop-custom { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; padding: 15px; background: #0008 }
+        .modal-backdrop-custom.show { display: flex }
+        .modal-card { width: min(650px, 100%); max-height: 90vh; overflow: auto; padding: 22px; border-radius: 14px; background: white; box-shadow: 0 20px 60px #0003 }
+        .modal-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 17px }
+        .modal-title h2 { margin: 0; font-size: 17px }
+        .close-btn { width: 30px; height: 30px; border: 0; border-radius: 7px; background: #f2f2f2 }
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+        .form-field.full { grid-column: 1 / -1 }
+        .form-field label { display: block; margin-bottom: 6px; font-size: 10px; font-weight: 700 }
+        .form-field input, .form-field select, .form-field textarea { width: 100%; padding: 10px; border: 1px solid #e5e5e5; border-radius: 8px; outline: none; background: white; font-size: 11px }
+        .form-field textarea { min-height: 78px; resize: vertical }
+        .form-field input:focus, .form-field select:focus, .form-field textarea:focus { border-color: #e5b532; box-shadow: 0 0 0 3px #f5bd3520 }
+        .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 17px }
+        .footer-note { margin-top: 12px; color: #888; font-size: 10px; line-height: 1.6 }
+        @media(max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, 1fr) } }
+        @media(max-width: 760px) {
+            .sidebar { width: 66px; padding: 13px 7px }
+            .brand { justify-content: center; padding: 5px 0 17px }
+            .brand-copy, .nav-label, .nav-menu a span, .sidebar-bottom { display: none }
+            .nav-menu { margin-top: 15px }
+            .nav-menu a { justify-content: center; padding: 12px 4px }
+            .nav-menu a i { width: auto }
+            .main { margin-left: 66px }
+            .topbar { padding: 0 12px }
+            .content { padding: 16px }
+            .dashboard-grid { grid-template-columns: 1fr }
+        }
+        @media(max-width: 520px) {
+            .kpi-grid { gap: 8px }
+            .kpi { padding: 12px }
+            .kpi-value { font-size: 20px }
+            .page-head { align-items: flex-start }
+            .page-head h1 { font-size: 20px }
+            .form-grid { grid-template-columns: 1fr }
+            .form-field.full { grid-column: auto }
+            .profile-copy { display: none }
+            .content { padding: 12px }
+        }
+    </style>
+</head>
+
+<body>
+    <section class="auth-screen" id="authScreen">
+        <div class="auth-card">
+            <div class="auth-brand">
+                <div class="auth-brand-mark"><i class="fa-solid fa-compact-disc"></i></div>
+                <div><strong>In<span>TIRE</span></strong><small>TIRE INSPECTION SYSTEM</small></div>
+            </div>
+            <div id="authError" class="message error" role="alert" hidden></div>
+            <div id="authSuccess" class="message success" role="status" hidden></div>
+            <form id="loginForm">
+                <h1>Sign in</h1>
+                <p>Use your authorized InTIRE account to access inspection records.</p>
+                <div class="field">
+                    <label for="loginEmail">Email</label>
+                    <input id="loginEmail" type="email" autocomplete="username" required>
+                </div>
+                <div class="field">
+                    <label for="loginPassword">Password</label>
+                    <input id="loginPassword" type="password" autocomplete="current-password" required>
+                </div>
+                <button class="btn btn-yellow btn-block" id="loginButton" type="submit">Sign in securely</button>
+                <button class="btn btn-light btn-block" id="forgotPasswordButton" type="button" style="margin-top:9px">Forgot password?</button>
+                <p class="footer-note">Sign-in is handled by Supabase Auth. The account table password column is never read.</p>
+            </form>
+            <form id="resetRequestForm" hidden>
+                <h1>Reset password</h1>
+                <p>Enter your Supabase Auth email. We’ll send a password recovery link if it’s registered.</p>
+                <div class="field">
+                    <label for="resetEmail">Email</label>
+                    <input id="resetEmail" type="email" autocomplete="email" required>
+                </div>
+                <button class="btn btn-yellow btn-block" id="sendResetButton" type="submit">Send recovery link</button>
+                <button class="btn btn-light btn-block" id="backToLoginButton" type="button" style="margin-top:9px">Back to sign in</button>
+            </form>
+            <form id="updatePasswordForm" hidden>
+                <h1>Choose a new password</h1>
+                <p>Set a new password for your Supabase Auth account.</p>
+                <div class="field">
+                    <label for="newPassword">New password</label>
+                    <input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>
+                </div>
+                <div class="field">
+                    <label for="confirmPassword">Confirm new password</label>
+                    <input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
+                </div>
+                <button class="btn btn-yellow btn-block" id="updatePasswordButton" type="submit">Update password</button>
+            </form>
+        </div>
+    </section>
+
+    <div id="appShell" hidden>
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-icon"><i class="fa-solid fa-compact-disc"></i></div>
+                <div class="brand-copy"><div class="brand-name">In<span>TIRE</span></div><small>INSPECTION SYSTEM</small></div>
+            </div>
+            <div class="nav-label">WORKSPACE</div>
+            <nav class="nav-menu" id="mainNav">
+                <a href="#" class="active" data-page="dashboard"><i class="fa-solid fa-house"></i><span>Dashboard</span></a>
+                <a href="#" data-page="inspections"><i class="fa-solid fa-clipboard-check"></i><span>Inspections</span></a>
+                <a href="#" data-page="tiredefects"><i class="fa-solid fa-triangle-exclamation"></i><span>Tire Defects</span></a>
+                <a href="#" data-page="defects"><i class="fa-solid fa-list-check"></i><span>Defect Types</span></a>
+                <a href="#" data-page="notifications"><i class="fa-regular fa-bell"></i><span>Notifications</span></a>
+                <a href="#" data-page="notificationTypes"><i class="fa-solid fa-tags"></i><span>Notification Types</span></a>
+                <a href="#" data-page="account"><i class="fa-solid fa-user"></i><span>My Account</span></a>
+                <a href="#" data-page="roles"><i class="fa-solid fa-user-shield"></i><span>Roles</span></a>
+            </nav>
+            <div class="sidebar-bottom">
+                <i class="fa-solid fa-database"></i>
+                <strong>Live Supabase data</strong>
+                <p>Inspections and tire defect records from your database.</p>
+            </div>
+        </aside>
+
+        <main class="main">
+            <header class="topbar">
+                <div class="topbar-title">Tire Inspection Management</div>
+                <div class="top-actions">
+                    <button type="button" id="notificationShortcut" title="Open notifications" aria-label="Open notifications">
+                        <i class="fa-regular fa-bell"></i>
+                    </button>
+                    <div class="profile">
+                        <div class="avatar" id="profileAvatar">I</div>
+                        <div class="profile-copy">
+                            <strong id="profileName">Signed in</strong>
+                            <small id="profileRole">Account</small>
+                        </div>
+                    </div>
+                    <button type="button" id="signOutButton" title="Sign out" aria-label="Sign out"><i class="fa-solid fa-arrow-right-from-bracket"></i></button>
+                </div>
+            </header>
+
+            <div class="content">
+                <div class="connection-banner" id="connectionBanner" role="status" hidden></div>
+
+                <section class="page-section active" id="dashboardPage">
+                    <div class="page-head">
+                        <div>
+                            <h1>Inspection Dashboard</h1>
+                            <p>Live overview of vehicle inspections and reported tire defects.</p>
+                        </div>
+                        <button class="btn btn-yellow" type="button" data-open-page="inspections"><i class="fa-solid fa-clipboard-check"></i> View inspections</button>
+                    </div>
+                    <div class="kpi-grid">
+                        <article class="kpi"><p class="kpi-label">Inspections</p><h2 class="kpi-value" id="inspectionCount">0</h2><p class="kpi-note">Records in inspection_tbl</p></article>
+                        <article class="kpi"><p class="kpi-label">Tire defect records</p><h2 class="kpi-value" id="defectCount">0</h2><p class="kpi-note">Records in tiredefects_tbl</p></article>
+                        <article class="kpi"><p class="kpi-label">Unresolved defects</p><h2 class="kpi-value" id="unresolvedCount">0</h2><p class="kpi-note">Not marked as resolved</p></article>
+                        <article class="kpi"><p class="kpi-label">My notifications</p><h2 class="kpi-value" id="notificationCount">0</h2><p class="kpi-note">For the signed-in account</p></article>
+                    </div>
+                    <div class="dashboard-grid">
+                        <article class="panel">
+                            <div class="panel-head"><div><h2>Recent inspections</h2><p>Latest records from inspection_tbl</p></div><button class="btn btn-light" type="button" data-open-page="inspections">View all</button></div>
+                            <div id="recentInspections"></div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-head"><div><h2>Unresolved tire defects</h2><p>Latest items needing attention</p></div><button class="btn btn-light" type="button" data-open-page="tiredefects">View all</button></div>
+                            <div id="recentDefects"></div>
+                        </article>
+                    </div>
+                </section>
+
+                <section class="page-section" id="recordsPage">
+                    <div class="page-head">
+                        <div><h1 id="recordsTitle">Records</h1><p id="recordsDescription"></p></div>
+                        <button class="btn btn-yellow" id="addRecordButton" type="button"><i class="fa-solid fa-plus"></i> Add record</button>
+                    </div>
+                    <div class="panel">
+                        <div class="toolbar">
+                            <div class="toolbar-left"><input id="recordSearch" type="search" placeholder="Search these records"></div>
+                            <div class="toolbar-right"><span class="pill" id="recordCount">0 records</span></div>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead id="recordsHead"></thead>
+                                <tbody id="recordsBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="empty-state" id="recordsEmpty" hidden>No matching records.</div>
+                    </div>
+                </section>
+                <div class="footer">© 2026 InTIRE Tire Inspection System</div>
+            </div>
+        </main>
+    </div>
+
+    <div class="modal-backdrop-custom" id="recordModal" role="dialog" aria-modal="true" aria-labelledby="recordModalTitle">
+        <div class="modal-card">
+            <div class="modal-title">
+                <h2 id="recordModalTitle">Add record</h2>
+                <button class="close-btn" type="button" id="closeRecordModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="recordForm">
+                <div id="recordError" class="message error" role="alert" hidden></div>
+                <div class="form-grid" id="recordFields"></div>
+                <div class="form-actions">
+                    <button class="btn btn-light" type="button" id="cancelRecord">Cancel</button>
+                    <button class="btn btn-yellow" type="submit" id="saveRecordButton">Save record</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
